@@ -3,407 +3,295 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#111827">
-<title>QR Scanner</title>
+<meta name="theme-color" content="#0f172a">
+<title>QR Scanner + Sejarah</title>
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  body {
-    margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    background: #0f172a; color: #e5e7eb;
-    display: flex; flex-direction: column; min-height: 100dvh;
-  }
-  header { padding: 14px 16px; text-align: center; font-weight: 600; letter-spacing: .3px; }
-  #viewer {
-    position: relative; flex: 1; background: #000; overflow: hidden;
-    display: flex; align-items: center; justify-content: center;
-  }
+  body { margin: 0; font-family: system-ui, sans-serif; background: #0f172a; color: #e5e7eb; display: flex; flex-direction: column; min-height: 100dvh; }
+  header { padding: 12px 16px; text-align: center; font-weight: 600; display: flex; justify-content: space-between; align-items: center; }
+  .header-title { flex: 1; text-align: center; }
+  #installBtn { display: none; background: #22d3ee; color: #0b1220; border: none; border-radius: 20px; padding: 6px 14px; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+
+  #viewer { position: relative; flex: 1; background: #000; overflow: hidden; display: flex; align-items: center; justify-content: center; min-height: 200px; }
   video { width: 100%; height: 100%; object-fit: cover; display: block; }
-  /* kotak guide */
-  #frame {
-    position: absolute; inset: 0; pointer-events: none;
-    display: flex; align-items: center; justify-content: center;
-  }
-  #frame::before {
-    content: ""; width: 64vmin; height: 64vmin; max-width: 320px; max-height: 320px;
-    border: 2px solid #22d3ee; border-radius: 16px;
-    box-shadow: 0 0 0 100vmax rgba(0,0,0,.35);
-  }
-  #hint {
-    position: absolute; bottom: 12px; left: 0; right: 0; text-align: center;
-    font-size: 13px; color: #cbd5e1; text-shadow: 0 1px 3px #000;
-  }
-  #result {
-    padding: 16px; background: #111827; border-top: 1px solid #1f2937;
-    display: none; gap: 10px; flex-direction: column;
-  }
+  #frame { position: absolute; inset: 0; pointer-events: none; display: flex; align-items: center; justify-content: center; }
+  #frame::before { content: ""; width: 64vmin; height: 64vmin; max-width: 320px; max-height: 320px; border: 2px solid #22d3ee; border-radius: 16px; box-shadow: 0 0 0 100vmax rgba(0,0,0,.35); }
+  #hint { position: absolute; bottom: 12px; left: 0; right: 0; text-align: center; font-size: 13px; color: #cbd5e1; text-shadow: 0 1px 3px #000; }
+  #status { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,.6); padding: 6px 14px; border-radius: 20px; font-size: 13px; }
+  .hidden { display: none !important; }
+
+  /* Butang lampu suluh */
+  #torchBtn { position: absolute; bottom: 16px; right: 16px; width: 48px; height: 48px; border-radius: 50%; background: rgba(255,255,255,.2); border: none; font-size: 22px; cursor: pointer; display: none; backdrop-filter: blur(4px); z-index: 10; }
+  #torchBtn.on { background: #fbbf24; color: #000; }
+
+  /* Hasil imbasan */
+  #result { padding: 16px; background: #111827; border-top: 1px solid #1f2937; display: none; gap: 10px; flex-direction: column; }
   #result.show { display: flex; }
   .label { font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: #94a3b8; }
-  #text {
-    word-break: break-all; background: #0f172a; padding: 12px; border-radius: 10px;
-    border: 1px solid #1f2937; font-size: 15px; max-height: 130px; overflow: auto;
-  }
+  #text { word-break: break-all; background: #0f172a; padding: 12px; border-radius: 10px; border: 1px solid #1f2937; font-size: 15px; max-height: 120px; overflow: auto; }
   .row { display: flex; gap: 10px; }
-  button, .btn {
-    flex: 1; padding: 13px; border: none; border-radius: 10px; font-size: 15px;
-    font-weight: 600; cursor: pointer; text-align: center; text-decoration: none;
-    color: #0b1220; background: #22d3ee; transition: opacity .15s;
-    display: flex; align-items: center; justify-content: center; gap: 6px;
-  }
-  button:active, .btn:active { opacity: .7; }
+  button, .btn { flex: 1; padding: 13px; border: none; border-radius: 10px; font-size: 15px; font-weight: 600; cursor: pointer; text-align: center; text-decoration: none; color: #0b1220; background: #22d3ee; transition: opacity .15s; display: flex; align-items: center; justify-content: center; }
+  button:active { opacity: .7; }
   .btn.secondary { background: #334155; color: #e5e7eb; }
+
+  /* Sejarah */
+  #historyPanel { background: #111827; border-top: 1px solid #1f2937; padding: 12px 16px; max-height: 200px; overflow-y: auto; display: none; }
+  #historyPanel.show { display: block; }
+  .history-item { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid #1f2937; font-size: 14px; gap: 8px; }
+  .history-item:last-child { border-bottom: none; }
+  .history-data { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #cbd5e1; }
+  .history-actions { display: flex; gap: 6px; flex-shrink: 0; }
+  .history-actions button { padding: 4px 10px; font-size: 12px; flex: none; border-radius: 6px; }
+
   #controls { padding: 12px 16px 20px; display: flex; gap: 10px; background: #0f172a; }
-  #status { position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
-    background: rgba(0,0,0,.6); padding: 6px 14px; border-radius: 20px; font-size: 13px; }
-  .hidden { display: none !important; }
 </style>
 </head>
 <body>
-  <header>📷 QR Scanner</header>
 
-  <div id="viewer">
-    <video id="video" playsinline muted autoplay></video>
-    <div id="frame"></div>
-    <div id="hint">Halakan kamera ke kod QR</div>
-    <div id="status" class="hidden"></div>
+<header>
+  <span style="width:70px"></span>
+  <span class="header-title">📷 QR Scanner</span>
+  <button id="installBtn">⬇️ Pasang</button>
+</header>
+
+<div id="viewer">
+  <video id="video" playsinline muted autoplay></video>
+  <div id="frame"></div>
+  <div id="hint">Halakan kamera ke kod QR</div>
+  <div id="status" class="hidden"></div>
+  <button id="torchBtn" title="Lampu suluh">🔦</button>
+</div>
+
+<div id="result">
+  <div class="label">Kandungan QR</div>
+  <div id="text"></div>
+  <div class="row">
+    <a id="openLink" class="btn" target="_blank" rel="noopener">Buka Link</a>
+    <button id="copyBtn" class="btn secondary">📋 Copy</button>
   </div>
+  <button id="rescan" class="btn secondary">Scan Semula</button>
+</div>
 
-  <div id="result">
-    <div class="label">Kandungan QR</div>
-    <div id="text"></div>
-    <div class="row">
-      <a id="openLink" class="btn" target="_blank" rel="noopener">Buka Link</a>
-      <button id="copyBtn" class="btn secondary">📋 Copy Link</button>
+<div id="historyPanel">
+  <div style="display:flex; justify-content:space-between; margin-bottom:8px;">
+    <span class="label">Sejarah Imbasan</span>
+    <button id="clearHistory" style="background:none; color:#f87171; font-size:12px; padding:0; flex:none;">Padam Semua</button>
+  </div>
+  <div id="historyList"></div>
+</div>
+
+<div id="controls">
+  <button id="startBtn">Mula Scan</button>
+  <button id="toggleHistory" class="btn secondary" style="flex:0.6;">📜 Sejarah</button>
+</div>
+
+<script src="https://unpkg.com/jsqr@1.4.0/dist/jsQR.js"></script>
+<script>
+const video   = document.getElementById('video');
+const canvas  = document.createElement('canvas');
+const ctx     = canvas.getContext('2d', { willReadFrequently: true });
+const resultEl= document.getElementById('result');
+const textEl  = document.getElementById('text');
+const openLink= document.getElementById('openLink');
+const copyBtn = document.getElementById('copyBtn');
+const rescan  = document.getElementById('rescan');
+const startBtn= document.getElementById('startBtn');
+const statusEl= document.getElementById('status');
+const hintEl  = document.getElementById('hint');
+const torchBtn= document.getElementById('torchBtn');
+const historyPanel = document.getElementById('historyPanel');
+const historyList  = document.getElementById('historyList');
+const toggleHistory= document.getElementById('toggleHistory');
+const clearHistory = document.getElementById('clearHistory');
+const installBtn   = document.getElementById('installBtn');
+
+let stream = null, rafId = null, scanning = false;
+let currentTrack = null;
+let torchOn = false;
+let installPrompt = null;
+
+// ---------- Sejarah ----------
+const STORAGE_KEY = 'qr_scan_history';
+function getHistory() {
+  try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]'); } catch { return []; }
+}
+function saveToHistory(data) {
+  const list = getHistory();
+  // Elakkan pendua berturut-turut
+  if (list.length && list[0].data === data) return;
+  list.unshift({ data, time: Date.now() });
+  if (list.length > 50) list.length = 50;
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+  renderHistory();
+}
+function renderHistory() {
+  const list = getHistory();
+  if (!list.length) {
+    historyList.innerHTML = '<div style="color:#64748b; font-size:13px; padding:8px 0;">Belum ada sejarah.</div>';
+    return;
+  }
+  historyList.innerHTML = list.map((item, i) => `
+    <div class="history-item">
+      <span class="history-data" title="${escapeHtml(item.data)}">${escapeHtml(item.data).slice(0, 60)}</span>
+      <div class="history-actions">
+        <button onclick="copyHistory(${i})">Copy</button>
+        <button onclick="deleteHistory(${i})" style="background:#7f1d1d; color:#fca5a5;">✕</button>
+      </div>
     </div>
-    <button id="rescan" class="btn secondary">Scan Semula</button>
-  </div>
-
-  <div id="controls">
-    <button id="startBtn">Mula Scan</button>
-  </div>
-
-  <script src="https://unpkg.com/jsqr@1.4.0/dist/jsQR.js"></script>
-  <script>
-  const video   = document.getElementById('video');
-  const canvas  = document.createElement('canvas');
-  const ctx     = canvas.getContext('2d', { willReadFrequently: true });
-  const resultEl= document.getElementById('result');
-  const textEl  = document.getElementById('text');
-  const openLink= document.getElementById('openLink');
-  const copyBtn = document.getElementById('copyBtn');
-  const rescan  = document.getElementById('rescan');
-  const startBtn= document.getElementById('startBtn');
-  const statusEl= document.getElementById('status');
-  const hintEl  = document.getElementById('hint');
-
-  let stream = null, rafId = null, scanning = false;
-
-  function setStatus(msg){
-    if(msg){ statusEl.textContent = msg; statusEl.classList.remove('hidden'); }
-    else statusEl.classList.add('hidden');
+  `).join('');
+}
+function escapeHtml(s) { return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+window.copyHistory = function(i) {
+  const list = getHistory();
+  if (!list[i]) return;
+  navigator.clipboard.writeText(list[i].data).catch(()=>{});
+};
+window.deleteHistory = function(i) {
+  const list = getHistory();
+  list.splice(i, 1);
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+  renderHistory();
+};
+clearHistory.addEventListener('click', () => {
+  if (confirm('Padam semua sejarah?')) {
+    localStorage.removeItem(STORAGE_KEY);
+    renderHistory();
   }
+});
+toggleHistory.addEventListener('click', () => {
+  historyPanel.classList.toggle('show');
+  if (historyPanel.classList.contains('show')) renderHistory();
+});
 
-  function isURL(s){ return /^https?:\/\//i.test(s); }
+// ---------- Kamera ----------
+function setStatus(msg){ if(msg){ statusEl.textContent=msg; statusEl.classList.remove('hidden'); } else statusEl.classList.add('hidden'); }
 
-  async function start(){
-    try {
-      setStatus('Membuka kamera...');
-      stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: 'environment' } }, audio: false
-      });
-      video.srcObject = stream;
-      await video.play();
-      setStatus(null);
-      hintEl.classList.remove('hidden');
-      scanning = true;
-      resultEl.classList.remove('show');
-      startBtn.textContent = 'Hentikan';
-      loop();
-    } catch (err) {
-      console.error(err);
-      setStatus('Gagal buka kamera: ' + (err.message || err.name));
-      alert(
-        'Tidak dapat akses kamera.\n\n' +
-        'Nota: kamera HANYA berfungsi pada:\n' +
-        '• https:// (atau localhost)\n' +
-        '• domain yang sah — buka melalui https\n\n' +
-        'Jika buka fail .html terus (file://), kebanyakan browser blok kamera.'
-      );
-    }
-  }
+async function start(){
+  try {
+    setStatus('Membuka kamera...');
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' } }, audio: false
+    });
+    video.srcObject = stream;
+    await video.play();
+    currentTrack = stream.getVideoTracks()[0];
 
-  function stop(){
-    scanning = false;
-    cancelAnimationFrame(rafId);
-    if(stream){ stream.getTracks().forEach(t=>t.stop()); stream = null; }
-    video.srcObject = null;
-    startBtn.textContent = 'Mula Scan';
-    setStatus(null);
-  }
-
-  function loop(){
-    if(!scanning) return;
-    if(video.readyState === video.HAVE_ENOUGH_DATA){
-      canvas.width  = video.videoWidth;
-      canvas.height = video.videoHeight;
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      const code = jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' });
-      if(code && code.data){
-        onDetect(code.data);
-        return;
-      }
-    }
-    rafId = requestAnimationFrame(loop);
-  }
-
-  function onDetect(data){
-    stop();
-    hintEl.classList.add('hidden');
-    navigator.vibrate?.(120);
-
-    textEl.textContent = data;
-    resultEl.classList.add('show');
-
-    if(isURL(data)){
-      openLink.href = data;
-      openLink.classList.remove('hidden');
+    // Semak sokongan lampu suluh
+    if (currentTrack && currentTrack.getCapabilities && currentTrack.getCapabilities().torch) {
+      torchBtn.style.display = 'block';
     } else {
-      openLink.classList.add('hidden');
+      torchBtn.style.display = 'none';
     }
-    if(navigator.clipboard) navigator.clipboard.writeText(data).catch(()=>{});
-  }
+    torchOn = false;
+    torchBtn.classList.remove('on');
+    torchBtn.textContent = '🔦';
 
-  copyBtn.addEventListener('click', async () => {
-    const t = textEl.textContent;
-    try {
-      await navigator.clipboard.writeText(t);
-    } catch {
-      const ta = document.createElement('textarea');
-      ta.value = t; document.body.appendChild(ta); ta.select();
-      document.execCommand('copy'); ta.remove();
-    }
-    copyBtn.textContent = '✅ Disalin!';
-    setTimeout(()=> copyBtn.textContent = '📋 Copy Link', 1500);
-  });
-
-  rescan.addEventListener('click', () => {
-    resultEl.classList.remove('show');
-    hintEl.classList.remove('hidden');
-    start();
-  });
-
-  startBtn.addEventListener('click', () => {
-    if(stream) stop(); else start();
-  });
-
-  // hentikan kamera bila tab disembunyi
-  document.addEventListener('visibilitychange', () => {
-    if(document.hidden && stream){ stop(); }
-  });
-  </script>
-</body>
-</html><!DOCTYPE html>
-<html lang="ms">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#111827">
-<title>QR Scanner</title>
-<style>
-  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  body {
-    margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    background: #0f172a; color: #e5e7eb;
-    display: flex; flex-direction: column; min-height: 100dvh;
-  }
-  header { padding: 14px 16px; text-align: center; font-weight: 600; letter-spacing: .3px; }
-  #viewer {
-    position: relative; flex: 1; background: #000; overflow: hidden;
-    display: flex; align-items: center; justify-content: center;
-  }
-  video { width: 100%; height: 100%; object-fit: cover; display: block; }
-  /* kotak guide */
-  #frame {
-    position: absolute; inset: 0; pointer-events: none;
-    display: flex; align-items: center; justify-content: center;
-  }
-  #frame::before {
-    content: ""; width: 64vmin; height: 64vmin; max-width: 320px; max-height: 320px;
-    border: 2px solid #22d3ee; border-radius: 16px;
-    box-shadow: 0 0 0 100vmax rgba(0,0,0,.35);
-  }
-  #hint {
-    position: absolute; bottom: 12px; left: 0; right: 0; text-align: center;
-    font-size: 13px; color: #cbd5e1; text-shadow: 0 1px 3px #000;
-  }
-  #result {
-    padding: 16px; background: #111827; border-top: 1px solid #1f2937;
-    display: none; gap: 10px; flex-direction: column;
-  }
-  #result.show { display: flex; }
-  .label { font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: #94a3b8; }
-  #text {
-    word-break: break-all; background: #0f172a; padding: 12px; border-radius: 10px;
-    border: 1px solid #1f2937; font-size: 15px; max-height: 130px; overflow: auto;
-  }
-  .row { display: flex; gap: 10px; }
-  button, .btn {
-    flex: 1; padding: 13px; border: none; border-radius: 10px; font-size: 15px;
-    font-weight: 600; cursor: pointer; text-align: center; text-decoration: none;
-    color: #0b1220; background: #22d3ee; transition: opacity .15s;
-    display: flex; align-items: center; justify-content: center; gap: 6px;
-  }
-  button:active, .btn:active { opacity: .7; }
-  .btn.secondary { background: #334155; color: #e5e7eb; }
-  #controls { padding: 12px 16px 20px; display: flex; gap: 10px; background: #0f172a; }
-  #status { position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
-    background: rgba(0,0,0,.6); padding: 6px 14px; border-radius: 20px; font-size: 13px; }
-  .hidden { display: none !important; }
-</style>
-</head>
-<body>
-  <header>📷 QR Scanner</header>
-
-  <div id="viewer">
-    <video id="video" playsinline muted autoplay></video>
-    <div id="frame"></div>
-    <div id="hint">Halakan kamera ke kod QR</div>
-    <div id="status" class="hidden"></div>
-  </div>
-
-  <div id="result">
-    <div class="label">Kandungan QR</div>
-    <div id="text"></div>
-    <div class="row">
-      <a id="openLink" class="btn" target="_blank" rel="noopener">Buka Link</a>
-      <button id="copyBtn" class="btn secondary">📋 Copy Link</button>
-    </div>
-    <button id="rescan" class="btn secondary">Scan Semula</button>
-  </div>
-
-  <div id="controls">
-    <button id="startBtn">Mula Scan</button>
-  </div>
-
-  <script src="https://unpkg.com/jsqr@1.4.0/dist/jsQR.js"></script>
-  <script>
-  const video   = document.getElementById('video');
-  const canvas  = document.createElement('canvas');
-  const ctx     = canvas.getContext('2d', { willReadFrequently: true });
-  const resultEl= document.getElementById('result');
-  const textEl  = document.getElementById('text');
-  const openLink= document.getElementById('openLink');
-  const copyBtn = document.getElementById('copyBtn');
-  const rescan  = document.getElementById('rescan');
-  const startBtn= document.getElementById('startBtn');
-  const statusEl= document.getElementById('status');
-  const hintEl  = document.getElementById('hint');
-
-  let stream = null, rafId = null, scanning = false;
-
-  function setStatus(msg){
-    if(msg){ statusEl.textContent = msg; statusEl.classList.remove('hidden'); }
-    else statusEl.classList.add('hidden');
-  }
-
-  function isURL(s){ return /^https?:\/\//i.test(s); }
-
-  async function start(){
-    try {
-      setStatus('Membuka kamera...');
-      stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: 'environment' } }, audio: false
-      });
-      video.srcObject = stream;
-      await video.play();
-      setStatus(null);
-      hintEl.classList.remove('hidden');
-      scanning = true;
-      resultEl.classList.remove('show');
-      startBtn.textContent = 'Hentikan';
-      loop();
-    } catch (err) {
-      console.error(err);
-      setStatus('Gagal buka kamera: ' + (err.message || err.name));
-      alert(
-        'Tidak dapat akses kamera.\n\n' +
-        'Nota: kamera HANYA berfungsi pada:\n' +
-        '• https:// (atau localhost)\n' +
-        '• domain yang sah — buka melalui https\n\n' +
-        'Jika buka fail .html terus (file://), kebanyakan browser blok kamera.'
-      );
-    }
-  }
-
-  function stop(){
-    scanning = false;
-    cancelAnimationFrame(rafId);
-    if(stream){ stream.getTracks().forEach(t=>t.stop()); stream = null; }
-    video.srcObject = null;
-    startBtn.textContent = 'Mula Scan';
     setStatus(null);
-  }
-
-  function loop(){
-    if(!scanning) return;
-    if(video.readyState === video.HAVE_ENOUGH_DATA){
-      canvas.width  = video.videoWidth;
-      canvas.height = video.videoHeight;
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
-      const code = jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' });
-      if(code && code.data){
-        onDetect(code.data);
-        return;
-      }
-    }
-    rafId = requestAnimationFrame(loop);
-  }
-
-  function onDetect(data){
-    stop();
-    hintEl.classList.add('hidden');
-    navigator.vibrate?.(120);
-
-    textEl.textContent = data;
-    resultEl.classList.add('show');
-
-    if(isURL(data)){
-      openLink.href = data;
-      openLink.classList.remove('hidden');
-    } else {
-      openLink.classList.add('hidden');
-    }
-    if(navigator.clipboard) navigator.clipboard.writeText(data).catch(()=>{});
-  }
-
-  copyBtn.addEventListener('click', async () => {
-    const t = textEl.textContent;
-    try {
-      await navigator.clipboard.writeText(t);
-    } catch {
-      const ta = document.createElement('textarea');
-      ta.value = t; document.body.appendChild(ta); ta.select();
-      document.execCommand('copy'); ta.remove();
-    }
-    copyBtn.textContent = '✅ Disalin!';
-    setTimeout(()=> copyBtn.textContent = '📋 Copy Link', 1500);
-  });
-
-  rescan.addEventListener('click', () => {
-    resultEl.classList.remove('show');
     hintEl.classList.remove('hidden');
-    start();
-  });
+    scanning = true;
+    resultEl.classList.remove('show');
+    startBtn.textContent = 'Hentikan';
+    loop();
+  } catch (err) {
+    console.error(err);
+    setStatus('Gagal buka kamera');
+    alert('Tidak dapat akses kamera.\nPastikan buka melalui HTTPS (bukan file://).');
+  }
+}
 
-  startBtn.addEventListener('click', () => {
-    if(stream) stop(); else start();
-  });
+function stop(){
+  scanning = false;
+  cancelAnimationFrame(rafId);
+  if(stream){ stream.getTracks().forEach(t=>t.stop()); stream = null; }
+  video.srcObject = null;
+  currentTrack = null;
+  startBtn.textContent = 'Mula Scan';
+  torchBtn.style.display = 'none';
+  setStatus(null);
+}
 
-  // hentikan kamera bila tab disembunyi
-  document.addEventListener('visibilitychange', () => {
-    if(document.hidden && stream){ stop(); }
-  });
-  </script>
+function loop(){
+  if(!scanning) return;
+  if(video.readyState === video.HAVE_ENOUGH_DATA){
+    canvas.width  = video.videoWidth;
+    canvas.height = video.videoHeight;
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const code = jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' });
+    if(code && code.data){
+      onDetect(code.data);
+      return;
+    }
+  }
+  rafId = requestAnimationFrame(loop);
+}
+
+function onDetect(data){
+  stop();
+  hintEl.classList.add('hidden');
+  navigator.vibrate?.(120);
+
+  textEl.textContent = data;
+  resultEl.classList.add('show');
+  saveToHistory(data);  // simpan sejarah
+
+  if(/^https?:\/\//i.test(data)){
+    openLink.href = data;
+    openLink.classList.remove('hidden');
+  } else {
+    openLink.classList.add('hidden');
+  }
+  if(navigator.clipboard) navigator.clipboard.writeText(data).catch(()=>{});
+}
+
+// ---------- Lampu suluh ----------
+torchBtn.addEventListener('click', async () => {
+  if (!currentTrack) return;
+  torchOn = !torchOn;
+  try {
+    await currentTrack.applyConstraints({ advanced: [{ torch: torchOn }] });
+    torchBtn.classList.toggle('on', torchOn);
+    torchBtn.textContent = torchOn ? '🔦' : '🔦';
+  } catch (e) {
+    console.error('Torch gagal:', e);
+    torchOn = !torchOn; // rollback
+    alert('Lampu suluh tidak disokong pada peranti ini.');
+  }
+});
+
+// ---------- Copy / Rescan / Start ----------
+copyBtn.addEventListener('click', async () => {
+  const t = textEl.textContent;
+  try { await navigator.clipboard.writeText(t); } catch {
+    const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove();
+  }
+  copyBtn.textContent = '✅ Disalin!';
+  setTimeout(()=> copyBtn.textContent = '📋 Copy', 1500);
+});
+rescan.addEventListener('click', () => { resultEl.classList.remove('show'); hintEl.classList.remove('hidden'); start(); });
+startBtn.addEventListener('click', () => { if(stream) stop(); else start(); });
+document.addEventListener('visibilitychange', () => { if(document.hidden && stream) stop(); });
+
+// ---------- Pemasangan satu klik ----------
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  installPrompt = e;
+  installBtn.style.display = 'block';
+});
+installBtn.addEventListener('click', async () => {
+  if (!installPrompt) return;
+  const result = await installPrompt.prompt();
+  console.log('Install outcome:', result.outcome);
+  installPrompt = null;
+  installBtn.style.display = 'none';
+});
+window.addEventListener('appinstalled', () => {
+  installBtn.style.display = 'none';
+  installPrompt = null;
+});
+
+// Paparan awal sejarah
+renderHistory();
+</script>
 </body>
 </html>
