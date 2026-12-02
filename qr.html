@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111827">
+<title>QR Scanner</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: #0f172a; color: #e5e7eb;
+    display: flex; flex-direction: column; min-height: 100dvh;
+  }
+  header { padding: 14px 16px; text-align: center; font-weight: 600; letter-spacing: .3px; }
+  #viewer {
+    position: relative; flex: 1; background: #000; overflow: hidden;
+    display: flex; align-items: center; justify-content: center;
+  }
+  video { width: 100%; height: 100%; object-fit: cover; display: block; }
+  /* kotak guide */
+  #frame {
+    position: absolute; inset: 0; pointer-events: none;
+    display: flex; align-items: center; justify-content: center;
+  }
+  #frame::before {
+    content: ""; width: 64vmin; height: 64vmin; max-width: 320px; max-height: 320px;
+    border: 2px solid #22d3ee; border-radius: 16px;
+    box-shadow: 0 0 0 100vmax rgba(0,0,0,.35);
+  }
+  #hint {
+    position: absolute; bottom: 12px; left: 0; right: 0; text-align: center;
+    font-size: 13px; color: #cbd5e1; text-shadow: 0 1px 3px #000;
+  }
+  #result {
+    padding: 16px; background: #111827; border-top: 1px solid #1f2937;
+    display: none; gap: 10px; flex-direction: column;
+  }
+  #result.show { display: flex; }
+  .label { font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: #94a3b8; }
+  #text {
+    word-break: break-all; background: #0f172a; padding: 12px; border-radius: 10px;
+    border: 1px solid #1f2937; font-size: 15px; max-height: 130px; overflow: auto;
+  }
+  .row { display: flex; gap: 10px; }
+  button, .btn {
+    flex: 1; padding: 13px; border: none; border-radius: 10px; font-size: 15px;
+    font-weight: 600; cursor: pointer; text-align: center; text-decoration: none;
+    color: #0b1220; background: #22d3ee; transition: opacity .15s;
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+  }
+  button:active, .btn:active { opacity: .7; }
+  .btn.secondary { background: #334155; color: #e5e7eb; }
+  #controls { padding: 12px 16px 20px; display: flex; gap: 10px; background: #0f172a; }
+  #status { position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+    background: rgba(0,0,0,.6); padding: 6px 14px; border-radius: 20px; font-size: 13px; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+  <header>📷 QR Scanner</header>
+
+  <div id="viewer">
+    <video id="video" playsinline muted autoplay></video>
+    <div id="frame"></div>
+    <div id="hint">Halakan kamera ke kod QR</div>
+    <div id="status" class="hidden"></div>
+  </div>
+
+  <div id="result">
+    <div class="label">Kandungan QR</div>
+    <div id="text"></div>
+    <div class="row">
+      <a id="openLink" class="btn" target="_blank" rel="noopener">Buka Link</a>
+      <button id="copyBtn" class="btn secondary">📋 Copy Link</button>
+    </div>
+    <button id="rescan" class="btn secondary">Scan Semula</button>
+  </div>
+
+  <div id="controls">
+    <button id="startBtn">Mula Scan</button>
+  </div>
+
+  <script src="https://unpkg.com/jsqr@1.4.0/dist/jsQR.js"></script>
+  <script>
+  const video   = document.getElementById('video');
+  const canvas  = document.createElement('canvas');
+  const ctx     = canvas.getContext('2d', { willReadFrequently: true });
+  const resultEl= document.getElementById('result');
+  const textEl  = document.getElementById('text');
+  const openLink= document.getElementById('openLink');
+  const copyBtn = document.getElementById('copyBtn');
+  const rescan  = document.getElementById('rescan');
+  const startBtn= document.getElementById('startBtn');
+  const statusEl= document.getElementById('status');
+  const hintEl  = document.getElementById('hint');
+
+  let stream = null, rafId = null, scanning = false;
+
+  function setStatus(msg){
+    if(msg){ statusEl.textContent = msg; statusEl.classList.remove('hidden'); }
+    else statusEl.classList.add('hidden');
+  }
+
+  function isURL(s){ return /^https?:\/\//i.test(s); }
+
+  async function start(){
+    try {
+      setStatus('Membuka kamera...');
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' } }, audio: false
+      });
+      video.srcObject = stream;
+      await video.play();
+      setStatus(null);
+      hintEl.classList.remove('hidden');
+      scanning = true;
+      resultEl.classList.remove('show');
+      startBtn.textContent = 'Hentikan';
+      loop();
+    } catch (err) {
+      console.error(err);
+      setStatus('Gagal buka kamera: ' + (err.message || err.name));
+      alert(
+        'Tidak dapat akses kamera.\n\n' +
+        'Nota: kamera HANYA berfungsi pada:\n' +
+        '• https:// (atau localhost)\n' +
+        '• domain yang sah — buka melalui https\n\n' +
+        'Jika buka fail .html terus (file://), kebanyakan browser blok kamera.'
+      );
+    }
+  }
+
+  function stop(){
+    scanning = false;
+    cancelAnimationFrame(rafId);
+    if(stream){ stream.getTracks().forEach(t=>t.stop()); stream = null; }
+    video.srcObject = null;
+    startBtn.textContent = 'Mula Scan';
+    setStatus(null);
+  }
+
+  function loop(){
+    if(!scanning) return;
+    if(video.readyState === video.HAVE_ENOUGH_DATA){
+      canvas.width  = video.videoWidth;
+      canvas.height = video.videoHeight;
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const code = jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' });
+      if(code && code.data){
+        onDetect(code.data);
+        return;
+      }
+    }
+    rafId = requestAnimationFrame(loop);
+  }
+
+  function onDetect(data){
+    stop();
+    hintEl.classList.add('hidden');
+    navigator.vibrate?.(120);
+
+    textEl.textContent = data;
+    resultEl.classList.add('show');
+
+    if(isURL(data)){
+      openLink.href = data;
+      openLink.classList.remove('hidden');
+    } else {
+      openLink.classList.add('hidden');
+    }
+    if(navigator.clipboard) navigator.clipboard.writeText(data).catch(()=>{});
+  }
+
+  copyBtn.addEventListener('click', async () => {
+    const t = textEl.textContent;
+    try {
+      await navigator.clipboard.writeText(t);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = t; document.body.appendChild(ta); ta.select();
+      document.execCommand('copy'); ta.remove();
+    }
+    copyBtn.textContent = '✅ Disalin!';
+    setTimeout(()=> copyBtn.textContent = '📋 Copy Link', 1500);
+  });
+
+  rescan.addEventListener('click', () => {
+    resultEl.classList.remove('show');
+    hintEl.classList.remove('hidden');
+    start();
+  });
+
+  startBtn.addEventListener('click', () => {
+    if(stream) stop(); else start();
+  });
+
+  // hentikan kamera bila tab disembunyi
+  document.addEventListener('visibilitychange', () => {
+    if(document.hidden && stream){ stop(); }
+  });
+  </script>
+</body>
+</html><!DOCTYPE html>
+<html lang="ms">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111827">
+<title>QR Scanner</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: #0f172a; color: #e5e7eb;
+    display: flex; flex-direction: column; min-height: 100dvh;
+  }
+  header { padding: 14px 16px; text-align: center; font-weight: 600; letter-spacing: .3px; }
+  #viewer {
+    position: relative; flex: 1; background: #000; overflow: hidden;
+    display: flex; align-items: center; justify-content: center;
+  }
+  video { width: 100%; height: 100%; object-fit: cover; display: block; }
+  /* kotak guide */
+  #frame {
+    position: absolute; inset: 0; pointer-events: none;
+    display: flex; align-items: center; justify-content: center;
+  }
+  #frame::before {
+    content: ""; width: 64vmin; height: 64vmin; max-width: 320px; max-height: 320px;
+    border: 2px solid #22d3ee; border-radius: 16px;
+    box-shadow: 0 0 0 100vmax rgba(0,0,0,.35);
+  }
+  #hint {
+    position: absolute; bottom: 12px; left: 0; right: 0; text-align: center;
+    font-size: 13px; color: #cbd5e1; text-shadow: 0 1px 3px #000;
+  }
+  #result {
+    padding: 16px; background: #111827; border-top: 1px solid #1f2937;
+    display: none; gap: 10px; flex-direction: column;
+  }
+  #result.show { display: flex; }
+  .label { font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: #94a3b8; }
+  #text {
+    word-break: break-all; background: #0f172a; padding: 12px; border-radius: 10px;
+    border: 1px solid #1f2937; font-size: 15px; max-height: 130px; overflow: auto;
+  }
+  .row { display: flex; gap: 10px; }
+  button, .btn {
+    flex: 1; padding: 13px; border: none; border-radius: 10px; font-size: 15px;
+    font-weight: 600; cursor: pointer; text-align: center; text-decoration: none;
+    color: #0b1220; background: #22d3ee; transition: opacity .15s;
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+  }
+  button:active, .btn:active { opacity: .7; }
+  .btn.secondary { background: #334155; color: #e5e7eb; }
+  #controls { padding: 12px 16px 20px; display: flex; gap: 10px; background: #0f172a; }
+  #status { position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+    background: rgba(0,0,0,.6); padding: 6px 14px; border-radius: 20px; font-size: 13px; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+  <header>📷 QR Scanner</header>
+
+  <div id="viewer">
+    <video id="video" playsinline muted autoplay></video>
+    <div id="frame"></div>
+    <div id="hint">Halakan kamera ke kod QR</div>
+    <div id="status" class="hidden"></div>
+  </div>
+
+  <div id="result">
+    <div class="label">Kandungan QR</div>
+    <div id="text"></div>
+    <div class="row">
+      <a id="openLink" class="btn" target="_blank" rel="noopener">Buka Link</a>
+      <button id="copyBtn" class="btn secondary">📋 Copy Link</button>
+    </div>
+    <button id="rescan" class="btn secondary">Scan Semula</button>
+  </div>
+
+  <div id="controls">
+    <button id="startBtn">Mula Scan</button>
+  </div>
+
+  <script src="https://unpkg.com/jsqr@1.4.0/dist/jsQR.js"></script>
+  <script>
+  const video   = document.getElementById('video');
+  const canvas  = document.createElement('canvas');
+  const ctx     = canvas.getContext('2d', { willReadFrequently: true });
+  const resultEl= document.getElementById('result');
+  const textEl  = document.getElementById('text');
+  const openLink= document.getElementById('openLink');
+  const copyBtn = document.getElementById('copyBtn');
+  const rescan  = document.getElementById('rescan');
+  const startBtn= document.getElementById('startBtn');
+  const statusEl= document.getElementById('status');
+  const hintEl  = document.getElementById('hint');
+
+  let stream = null, rafId = null, scanning = false;
+
+  function setStatus(msg){
+    if(msg){ statusEl.textContent = msg; statusEl.classList.remove('hidden'); }
+    else statusEl.classList.add('hidden');
+  }
+
+  function isURL(s){ return /^https?:\/\//i.test(s); }
+
+  async function start(){
+    try {
+      setStatus('Membuka kamera...');
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' } }, audio: false
+      });
+      video.srcObject = stream;
+      await video.play();
+      setStatus(null);
+      hintEl.classList.remove('hidden');
+      scanning = true;
+      resultEl.classList.remove('show');
+      startBtn.textContent = 'Hentikan';
+      loop();
+    } catch (err) {
+      console.error(err);
+      setStatus('Gagal buka kamera: ' + (err.message || err.name));
+      alert(
+        'Tidak dapat akses kamera.\n\n' +
+        'Nota: kamera HANYA berfungsi pada:\n' +
+        '• https:// (atau localhost)\n' +
+        '• domain yang sah — buka melalui https\n\n' +
+        'Jika buka fail .html terus (file://), kebanyakan browser blok kamera.'
+      );
+    }
+  }
+
+  function stop(){
+    scanning = false;
+    cancelAnimationFrame(rafId);
+    if(stream){ stream.getTracks().forEach(t=>t.stop()); stream = null; }
+    video.srcObject = null;
+    startBtn.textContent = 'Mula Scan';
+    setStatus(null);
+  }
+
+  function loop(){
+    if(!scanning) return;
+    if(video.readyState === video.HAVE_ENOUGH_DATA){
+      canvas.width  = video.videoWidth;
+      canvas.height = video.videoHeight;
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const code = jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' });
+      if(code && code.data){
+        onDetect(code.data);
+        return;
+      }
+    }
+    rafId = requestAnimationFrame(loop);
+  }
+
+  function onDetect(data){
+    stop();
+    hintEl.classList.add('hidden');
+    navigator.vibrate?.(120);
+
+    textEl.textContent = data;
+    resultEl.classList.add('show');
+
+    if(isURL(data)){
+      openLink.href = data;
+      openLink.classList.remove('hidden');
+    } else {
+      openLink.classList.add('hidden');
+    }
+    if(navigator.clipboard) navigator.clipboard.writeText(data).catch(()=>{});
+  }
+
+  copyBtn.addEventListener('click', async () => {
+    const t = textEl.textContent;
+    try {
+      await navigator.clipboard.writeText(t);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = t; document.body.appendChild(ta); ta.select();
+      document.execCommand('copy'); ta.remove();
+    }
+    copyBtn.textContent = '✅ Disalin!';
+    setTimeout(()=> copyBtn.textContent = '📋 Copy Link', 1500);
+  });
+
+  rescan.addEventListener('click', () => {
+    resultEl.classList.remove('show');
+    hintEl.classList.remove('hidden');
+    start();
+  });
+
+  startBtn.addEventListener('click', () => {
+    if(stream) stop(); else start();
+  });
+
+  // hentikan kamera bila tab disembunyi
+  document.addEventListener('visibilitychange', () => {
+    if(document.hidden && stream){ stop(); }
+  });
+  </script>
+</body>
+</html>
