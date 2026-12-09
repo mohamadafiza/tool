@@ -28,9 +28,20 @@
   #result { padding:16px; background:#111827; border-top:1px solid #1f2937; display:none; gap:10px; flex-direction:column; }
   #result.show { display:flex; }
   .label { font-size:12px; text-transform:uppercase; letter-spacing:1px; color:#94a3b8; margin-top:4px; }
-  #text, #finalText { word-break:break-all; background:#0f172a; padding:12px; border-radius:10px; border:1px solid #1f2937; font-size:15px; max-height:110px; overflow:auto; }
-  #finalText { border-color:#0e7490; color:#a5f3fc; }
-  #notice { font-size:12.5px; color:#fbbf24; background:#422006; padding:8px 12px; border-radius:8px; border:1px solid #78350f; }
+  #text { word-break:break-all; background:#0f172a; padding:12px; border-radius:10px; border:1px solid #1f2937; font-size:15px; max-height:110px; overflow:auto; }
+
+  /* Blok amaran merah */
+  #warningBlock { background:#450a0a; border:2px solid #dc2626; border-radius:12px; padding:14px; display:flex; flex-direction:column; gap:10px; }
+  #warningBlock .warn-title { color:#fca5a5; font-weight:700; font-size:15px; display:flex; align-items:center; gap:8px; }
+  #warningBlock .warn-reason { color:#fecaca; font-size:13.5px; line-height:1.5; }
+  .warn-actions { display:flex; gap:10px; }
+  .warn-actions button { flex:1; padding:11px; }
+  .btn-danger { background:#dc2626; color:#fff; }
+  .btn-safe { background:#334155; color:#e5e7eb; }
+
+  /* Notis kelabu (tiada dalam senarai) */
+  #safeNotice { font-size:12.5px; color:#94a3b8; background:#1e293b; padding:8px 12px; border-radius:8px; border:1px solid #334155; }
+
   .row { display:flex; gap:10px; }
   button, .btn { flex:1; padding:13px; border:none; border-radius:10px; font-size:15px; font-weight:600; cursor:pointer; text-align:center; text-decoration:none; color:#0b1220; background:#22d3ee; transition:opacity .15s; display:flex; align-items:center; justify-content:center; gap:6px; }
   button:active { opacity:.7; }
@@ -73,20 +84,29 @@
     <span>Terus buka link secara automatik selepas scan</span>
   </label>
   <label class="chk-row">
-    <input type="checkbox" id="chkResolve">
-    <span>Cuba langkau halaman iklan (resolve link)</span>
+    <input type="checkbox" id="chkScamCheck">
+    <span>Semak pautan mencurigakan (amaran keselamatan)</span>
   </label>
 </div>
 
 <div id="result">
   <div class="label">Kandungan QR</div>
   <div id="text"></div>
-  <div id="notice" class="hidden"></div>
-  <div id="finalBlock" class="hidden">
-    <div class="label">Pautan sebenar</div>
-    <div id="finalText"></div>
+
+  <!-- Blok amaran merah -->
+  <div id="warningBlock" class="hidden">
+    <div class="warn-title">⚠️ Amaran Pautan Mencurigakan</div>
+    <div class="warn-reason" id="warnReason"></div>
+    <div class="warn-actions">
+      <button id="openAnyway" class="btn-danger">Buka Tetap</button>
+      <button id="cancelOpen" class="btn-safe">Batal</button>
+    </div>
   </div>
-  <div class="row">
+
+  <!-- Notis kelabu -->
+  <div id="safeNotice" class="hidden"></div>
+
+  <div class="row" id="normalActions">
     <a id="openLink" class="btn" target="_blank" rel="noopener">Buka Link</a>
     <button id="copyBtn" class="btn secondary">📋 Copy</button>
   </div>
@@ -115,9 +135,10 @@ const canvas        = document.createElement('canvas');
 const ctx           = canvas.getContext('2d', { willReadFrequently: true });
 const resultEl      = document.getElementById('result');
 const textEl        = document.getElementById('text');
-const finalBlock    = document.getElementById('finalBlock');
-const finalText     = document.getElementById('finalText');
-const noticeEl      = document.getElementById('notice');
+const warningBlock  = document.getElementById('warningBlock');
+const warnReason    = document.getElementById('warnReason');
+const safeNotice    = document.getElementById('safeNotice');
+const normalActions = document.getElementById('normalActions');
 const openLink      = document.getElementById('openLink');
 const copyBtn       = document.getElementById('copyBtn');
 const rescan        = document.getElementById('rescan');
@@ -133,23 +154,25 @@ const galleryBtn    = document.getElementById('galleryBtn');
 const fileInput     = document.getElementById('fileInput');
 const chkAutoStart  = document.getElementById('chkAutoStart');
 const chkAutoOpen   = document.getElementById('chkAutoOpen');
-const chkResolve    = document.getElementById('chkResolve');
+const chkScamCheck  = document.getElementById('chkScamCheck');
+const openAnyway    = document.getElementById('openAnyway');
+const cancelOpen    = document.getElementById('cancelOpen');
 
 let stream = null, rafId = null, scanning = false, currentTrack = null, torchOn = false;
-let lastResolvedUrl = null;
+let lastUrl = null;
 
 /* ---------- Tetapan Pantas ---------- */
 const PREF_AUTO_START = 'pja_qr_auto_start';
 const PREF_AUTO_OPEN  = 'pja_qr_auto_open';
-const PREF_RESOLVE    = 'pja_qr_resolve';
+const PREF_SCAM_CHECK = 'pja_qr_scam_check';
 
 chkAutoStart.checked = localStorage.getItem(PREF_AUTO_START) === 'true';
 chkAutoOpen.checked  = localStorage.getItem(PREF_AUTO_OPEN) === 'true';
-chkResolve.checked   = localStorage.getItem(PREF_RESOLVE) === 'true';
+chkScamCheck.checked = localStorage.getItem(PREF_SCAM_CHECK) !== 'false'; // default ON
 
 chkAutoStart.addEventListener('change', () => localStorage.setItem(PREF_AUTO_START, chkAutoStart.checked));
 chkAutoOpen.addEventListener('change', () => localStorage.setItem(PREF_AUTO_OPEN, chkAutoOpen.checked));
-chkResolve.addEventListener('change', () => localStorage.setItem(PREF_RESOLVE, chkResolve.checked));
+chkScamCheck.addEventListener('change', () => localStorage.setItem(PREF_SCAM_CHECK, chkScamCheck.checked));
 
 /* ---------- Sejarah ---------- */
 const STORAGE_KEY = 'qr_scan_history';
@@ -201,101 +224,77 @@ toggleHistory.addEventListener('click', () => {
   if (historyPanel.classList.contains('show')) renderHistory();
 });
 
-/* ---------- Modul Resolve Link Perantaraan ---------- */
+/* ---------- Modul Semakan Amaran Penipuan ---------- */
 
-const CORS_PROXIES = [
-  'https://api.allorigins.win/raw?url=',
-  'https://corsproxy.io/?url=',
+// Senarai domain berisiko tinggi (tambah sendiri bila jumpa).
+// Format: hostname penuh (tanpa protokol, tanpa path).
+const HIGH_RISK_DOMAINS = [
+  'running-malay2.hermalay.com',
+  'running-malaysia.aply-gh.com',
+  // tambah di sini...
 ];
 
-function sameHostname(a, b){
-  try { return new URL(a).hostname === new URL(b).hostname; } catch { return false; }
-}
+// Kata kunci yang sering muncul dalam domain phishing di Malaysia
+const SUSPICIOUS_KEYWORDS = [
+  'gov', 'mykad', 'sara', 'bantuan', 'bantu', 'sumbangan', 'bkm', 'str',
+  'maybank', 'maybank2u', 'cimb', 'rhb', 'tng', 'touchngo', 'grabpay',
+  'lhdn', 'kwsp', 'epf', 'pdrm', 'jpj', 'myeg', 'hasil', 'bank',
+  'login', 'secure', 'verify', 'pengesahan', 'akaun', 'baki', 'maklumat',
+  'hadiah', 'menang', 'lucky', 'bonus', 'claim', 'tebus', 'sara2024',
+];
 
-async function fetchViaProxy(url){
-  for (const proxy of CORS_PROXIES){
-    try {
-      const res = await fetch(proxy + encodeURIComponent(url), { redirect: 'follow' });
-      if (res.ok) return await res.text();
-    } catch(e){ /* cuba proxy seterusnya */ }
-  }
-  return null;
-}
+// TLD yang sering disalahgunakan
+const SUSPICIOUS_TLDS = ['.biz.id', '.my.id', '.web.id', '.xyz', '.top', '.icu', '.click', '.live', '.shop'];
 
-function extractTargetFromHtml(html, intermediateUrl){
-  // Cara 1: <a> yang nampak macam butang Skip
-  try {
-    const doc = new DOMParser().parseFromString(html, 'text/html');
-    const links = [...doc.querySelectorAll('a[href]')];
-    const skipRe = /(skip|langkau|continue|teruskan|go\s*to|buka|proceed|klik\s*di\s*sini|click\s*here)/i;
-    for (const a of links){
-      const txt = (a.textContent || '').trim();
-      const cls = a.className || '';
-      const id  = a.id || '';
-      const href = a.getAttribute('href');
-      if (!href || !/^https?:\/\//i.test(href)) continue;
-      if (sameHostname(href, intermediateUrl)) continue;
-      if (skipRe.test(txt) || skipRe.test(cls) || skipRe.test(id)) return href;
+function checkScamWarning(url){
+  let hostname = '';
+  try { hostname = new URL(url).hostname.toLowerCase(); } catch { return null; }
+  const fullUrl = url.toLowerCase();
+
+  // 1) Senarai domain berisiko tinggi (padanan tepat atau subdomain)
+  for (const bad of HIGH_RISK_DOMAINS){
+    if (hostname === bad || hostname.endsWith('.' + bad)) {
+      return {
+        level: 'high',
+        reason: `Domain <b>${escapeHtml(hostname)}</b> telah dilaporkan sebagai pautan penipuan. Jangan masukkan maklumat peribadi, kata laluan, atau nombor akaun bank.`
+      };
     }
-  } catch {}
-
-  // Cara 2: parameter query
-  try {
-    const u = new URL(intermediateUrl);
-    for (const k of ['u','url','target','to','dest','redirect','link','r']){
-      const v = u.searchParams.get(k);
-      if (v && /^https?:\/\//i.test(v) && !sameHostname(v, intermediateUrl)) return v;
-    }
-  } catch {}
-
-  // Cara 3: JS inline
-  const patterns = [
-    /(?:targetUrl|realUrl|destination|finalUrl|redirectUrl|dest_url)\s*[:=]\s*["'](https?:\/\/[^"'\\]+)["']/i,
-    /location(?:\.href)?\s*=\s*["'](https?:\/\/[^"'\\]+)["']/i,
-    /window\.open\(\s*["'](https?:\/\/[^"'\\]+)["']/i,
-    /data-(?:url|href|target)\s*=\s*["'](https?:\/\/[^"'\\]+)["']/i,
-  ];
-  for (const re of patterns){
-    const m = html.match(re);
-    if (m && m[1] && !sameHostname(m[1], intermediateUrl)) return m[1];
   }
 
-  // Cara 4 (ketat): buang canonical/og/favicon dulu
-  try {
-    const cleaned = html
-      .replace(/<link[^>]+rel=["'](?:canonical|icon|shortcut icon|preconnect|dns-prefetch)["'][^>]*>/gi, '')
-      .replace(/<meta[^>]+property=["']og:(?:url|image)["'][^>]*>/gi, '');
-    const all = [...cleaned.matchAll(/https?:\/\/[^\s"'<>]+/g)].map(x => x[0]);
-    const candidate = all.find(u => !sameHostname(u, intermediateUrl));
-    if (candidate) return candidate;
-  } catch {}
-
-  return null;
-}
-
-async function resolveFinalUrl(intermediateUrl){
-  try {
-    let html = null;
-    try {
-      const res = await fetch(intermediateUrl, { redirect: 'follow' });
-      if (res.url && res.url !== intermediateUrl && /^https?:\/\//i.test(res.url)) {
-        return res.url;
+  // 2) Domain mengandungi kata kunci mencurigakan + bukan domain rasmi
+  const officialDomains = ['gov.my','maybank2u.com.my','cimbclicks.com.my','rhbgroup.com','tngdigital.com.my','lhdn.gov.my','kwsp.gov.my','pdrm.gov.my','jpj.gov.my','myeg.com.my'];
+  const isOfficial = officialDomains.some(d => hostname === d || hostname.endsWith('.' + d));
+  if (!isOfficial) {
+    for (const kw of SUSPICIOUS_KEYWORDS){
+      if (hostname.includes(kw)) {
+        return {
+          level: 'medium',
+          reason: `Domain <b>${escapeHtml(hostname)}</b> mengandungi perkataan "<b>${escapeHtml(kw)}</b>" yang sering digunakan dalam pautan penipuan. Sila pastikan ia benar-benar laman rasmi sebelum meneruskan.`
+        };
       }
-      html = await res.text();
-    } catch(e){
-      html = await fetchViaProxy(intermediateUrl);
     }
-
-    if (!html) return null;
-
-    const result = extractTargetFromHtml(html, intermediateUrl);
-    // Tolak jika masih host sama
-    if (result && sameHostname(result, intermediateUrl)) return null;
-    return result;
-  } catch(e){
-    console.warn('resolveFinalUrl gagal:', e);
-    return null;
   }
+
+  // 3) TLD mencurigakan
+  for (const tld of SUSPICIOUS_TLDS){
+    if (hostname.endsWith(tld)) {
+      return {
+        level: 'medium',
+        reason: `Domain <b>${escapeHtml(hostname)}</b> menggunakan sambungan "<b>${escapeHtml(tld)}</b>" yang sering disalahgunakan oleh penipu. Berhati-hati.`
+      };
+    }
+  }
+
+  // 4) Terlalu banyak subdomain (contoh: a.b.c.d.evil.com)
+  const parts = hostname.split('.');
+  if (parts.length >= 5) {
+    return {
+      level: 'low',
+      reason: `Domain <b>${escapeHtml(hostname)}</b> mempunyai terlalu banyak subdomain — corak yang sering digunakan untuk menyembunyikan domain sebenar.`
+    };
+  }
+
+  return null; // tiada amaran
 }
 
 /* ---------- Kamera & Pengimbas ---------- */
@@ -350,15 +349,16 @@ function loop(){
 }
 
 /* ---------- Bila QR dikesan ---------- */
-async function onDetect(data){
+function onDetect(data){
   stop();
   hintEl.classList.add('hidden');
   navigator.vibrate?.(120);
 
   textEl.textContent = data;
-  finalBlock.classList.add('hidden');
-  noticeEl.classList.add('hidden');
-  lastResolvedUrl = null;
+  warningBlock.classList.add('hidden');
+  safeNotice.classList.add('hidden');
+  normalActions.classList.remove('hidden');
+  lastUrl = null;
 
   resultEl.classList.add('show');
   saveToHistory(data);
@@ -369,38 +369,36 @@ async function onDetect(data){
     return;
   }
 
-  openLink.classList.remove('hidden');
+  lastUrl = data;
   openLink.href = data;
-  lastResolvedUrl = data;
+  openLink.classList.remove('hidden');
 
-  if (!chkResolve.checked) {
-    if (chkAutoOpen.checked) window.open(data, '_blank', 'noopener');
-    return;
+  // Semakan penipuan
+  if (chkScamCheck.checked) {
+    const warn = checkScamWarning(data);
+    if (warn) {
+      // Sembunyikan butang buka biasa, tunjuk blok amaran
+      normalActions.classList.add('hidden');
+      warningBlock.classList.remove('hidden');
+      warnReason.innerHTML = warn.reason;
+      openAnyway.onclick = () => {
+        window.open(data, '_blank', 'noopener');
+        warningBlock.classList.add('hidden');
+        normalActions.classList.remove('hidden');
+      };
+      cancelOpen.onclick = () => {
+        warningBlock.classList.add('hidden');
+        normalActions.classList.remove('hidden');
+      };
+      return; // jangan auto-open bila ada amaran
+    } else {
+      // Tiada amaran — papar notis kelabu jujur
+      safeNotice.textContent = 'Tiada dalam senarai amaran yang diketahui setakat ini. Ini tidak menjamin pautan itu selamat — sentiasa berhati-hati.';
+      safeNotice.classList.remove('hidden');
+    }
   }
 
-  setStatus('Menyelesaikan pautan...');
-  const finalUrl = await resolveFinalUrl(data);
-  setStatus(null);
-
-  if (finalUrl && finalUrl !== data && !sameHostname(finalUrl, data)) {
-    lastResolvedUrl = finalUrl;
-    openLink.href = finalUrl;
-    finalText.textContent = finalUrl;
-    finalBlock.classList.remove('hidden');
-    try {
-      const list = getHistory();
-      if (list.length && list[0].data === data){
-        list[0].resolved = finalUrl;
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
-      }
-    } catch {}
-
-    if (chkAutoOpen.checked) window.open(finalUrl, '_blank', 'noopener');
-  } else {
-    noticeEl.textContent = 'Pautan ini melalui halaman perantaraan (iklan). Tekan "Buka Link" untuk ke halaman tersebut, kemudian klik butang "Skip/Langkau" biru di bawah.';
-    noticeEl.classList.remove('hidden');
-    if (chkAutoOpen.checked) window.open(data, '_blank', 'noopener');
-  }
+  if (chkAutoOpen.checked) window.open(data, '_blank', 'noopener');
 }
 
 /* ---------- Torch ---------- */
@@ -415,7 +413,7 @@ torchBtn.addEventListener('click', async () => {
 
 /* ---------- Butang Kawalan ---------- */
 copyBtn.addEventListener('click', async () => {
-  const t = lastResolvedUrl || textEl.textContent;
+  const t = lastUrl || textEl.textContent;
   try { await navigator.clipboard.writeText(t); } catch {
     const ta=document.createElement('textarea'); ta.value=t; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove();
   }
