@@ -5,6 +5,8 @@ on:
   push:
     branches: [ main ]
     paths:
+      - 'qr.html'
+      - 'jsQR.js'
       - 'tool/qr.html'
       - 'tool/jsQR.js'
       - '.github/workflows/build-apk.yml'
@@ -30,8 +32,13 @@ jobs:
       - name: Sediakan Fail Web & Capacitor
         run: |
           mkdir -p www
-          cp tool/qr.html www/index.html
-          cp tool/jsQR.js www/jsQR.js
+          if [ -f "qr.html" ]; then
+            cp qr.html www/index.html
+            cp jsQR.js www/jsQR.js
+          else
+            cp tool/qr.html www/index.html
+            cp tool/jsQR.js www/jsQR.js
+          fi
           npm init -y
           npm install @capacitor/core @capacitor/cli @capacitor/android
           npx cap init "QR Scan By PJA" "my.pja.qrscan" --web-dir=www
