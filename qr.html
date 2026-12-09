@@ -4,46 +4,46 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0f172a">
-<title>QR Scanner</title>
-<!-- Manifest akan dijana secara dinamik di bawah, tag ni untuk fallback -->
-<link rel="manifest" id="manifestLink">
-<link rel="apple-touch-icon" id="appleIcon">
+<title>QR Scan By PJA</title>
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   body { margin:0; font-family: system-ui, sans-serif; background:#0f172a; color:#e5e7eb; display:flex; flex-direction:column; min-height:100dvh; }
-  header { padding:12px 16px; display:flex; justify-content:space-between; align-items:center; }
-  .header-title { flex:1; text-align:center; font-weight:600; }
-  #installBtn { display:none; background:#22d3ee; color:#0b1220; border:none; border-radius:20px; padding:6px 14px; font-size:13px; font-weight:600; cursor:pointer; white-space:nowrap; }
+  header { padding:14px 16px; display:flex; justify-content:center; align-items:center; background:#0b1120; border-bottom:1px solid #1e293b; }
+  .header-title { font-weight:700; font-size:17px; letter-spacing:0.3px; color:#f8fafc; }
 
-  #viewer { position:relative; flex:1; background:#000; overflow:hidden; display:flex; align-items:center; justify-content:center; min-height:200px; }
+  #viewer { position:relative; flex:1; background:#000; overflow:hidden; display:flex; align-items:center; justify-content:center; min-height:220px; }
   video { width:100%; height:100%; object-fit:cover; display:block; }
   #frame { position:absolute; inset:0; pointer-events:none; display:flex; align-items:center; justify-content:center; }
-  #frame::before { content:""; width:64vmin; height:64vmin; max-width:320px; max-height:320px; border:2px solid #22d3ee; border-radius:16px; box-shadow:0 0 0 100vmax rgba(0,0,0,.35); }
-  #hint { position:absolute; bottom:12px; left:0; right:0; text-align:center; font-size:13px; color:#cbd5e1; text-shadow:0 1px 3px #000; }
-  #status { position:absolute; top:12px; left:50%; transform:translateX(-50%); background:rgba(0,0,0,.6); padding:6px 14px; border-radius:20px; font-size:13px; }
+  #frame::before { content:""; width:64vmin; height:64vmin; max-width:300px; max-height:300px; border:2px solid #22d3ee; border-radius:16px; box-shadow:0 0 0 100vmax rgba(0,0,0,.45); }
+  #hint { position:absolute; bottom:14px; left:0; right:0; text-align:center; font-size:13px; color:#cbd5e1; text-shadow:0 1px 3px #000; }
+  #status { position:absolute; top:14px; left:50%; transform:translateX(-50%); background:rgba(0,0,0,.7); padding:6px 14px; border-radius:20px; font-size:13px; }
   .hidden { display:none !important; }
   #torchBtn { position:absolute; bottom:16px; right:16px; width:48px; height:48px; border-radius:50%; background:rgba(255,255,255,.2); border:none; font-size:22px; cursor:pointer; display:none; backdrop-filter:blur(4px); z-index:10; }
   #torchBtn.on { background:#fbbf24; color:#000; }
 
+  /* Tetapan Pantas (Checkboxes) */
+  #quickSettings { background:#111827; padding:10px 16px; border-top:1px solid #1f2937; display:flex; flex-direction:column; gap:8px; }
+  .chk-row { display:flex; align-items:center; gap:10px; font-size:13.5px; color:#cbd5e1; cursor:pointer; user-select:none; }
+  .chk-row input[type="checkbox"] { width:18px; height:18px; accent-color:#22d3ee; cursor:pointer; margin:0; }
+
   #result { padding:16px; background:#111827; border-top:1px solid #1f2937; display:none; gap:10px; flex-direction:column; }
   #result.show { display:flex; }
   .label { font-size:12px; text-transform:uppercase; letter-spacing:1px; color:#94a3b8; }
-  #text { word-break:break-all; background:#0f172a; padding:12px; border-radius:10px; border:1px solid #1f2937; font-size:15px; max-height:120px; overflow:auto; }
+  #text { word-break:break-all; background:#0f172a; padding:12px; border-radius:10px; border:1px solid #1f2937; font-size:15px; max-height:110px; overflow:auto; }
   .row { display:flex; gap:10px; }
   button, .btn { flex:1; padding:13px; border:none; border-radius:10px; font-size:15px; font-weight:600; cursor:pointer; text-align:center; text-decoration:none; color:#0b1220; background:#22d3ee; transition:opacity .15s; display:flex; align-items:center; justify-content:center; gap:6px; }
   button:active { opacity:.7; }
   .btn.secondary { background:#334155; color:#e5e7eb; }
 
-  #historyPanel { background:#111827; border-top:1px solid #1f2937; padding:12px 16px; max-height:220px; overflow-y:auto; display:none; }
+  #historyPanel { background:#111827; border-top:1px solid #1f2937; padding:12px 16px; max-height:200px; overflow-y:auto; display:none; }
   #historyPanel.show { display:block; }
   .history-item { display:flex; justify-content:space-between; align-items:center; padding:8px 0; border-bottom:1px solid #1f2937; font-size:14px; gap:8px; }
   .history-item:last-child { border-bottom:none; }
   .history-data { flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:#cbd5e1; text-decoration:none; display:block; }
-  .history-data:hover { color:#22d3ee; }
   .history-actions { display:flex; gap:6px; flex-shrink:0; }
-  .history-actions button, .history-actions a { padding:4px 10px; font-size:12px; flex:none; border-radius:6px; text-decoration:none; }
+  .history-actions button, .history-actions a { padding:5px 10px; font-size:12px; flex:none; border-radius:6px; text-decoration:none; }
 
-  #controls { padding:12px 16px 20px; display:flex; gap:10px; background:#0f172a; flex-wrap:wrap; }
+  #controls { padding:12px 16px 22px; display:flex; gap:10px; background:#0f172a; flex-wrap:wrap; border-top:1px solid #1e293b; }
   #controls button { flex:1 1 40%; }
   #fileInput { display:none; }
 </style>
@@ -51,17 +51,27 @@
 <body>
 
 <header>
-  <span style="width:70px"></span>
-  <span class="header-title">📷 QR Scanner</span>
-  <button id="installBtn">⬇️ Pasang</button>
+  <span class="header-title">📷 QR Scan By PJA</span>
 </header>
 
 <div id="viewer">
   <video id="video" playsinline muted autoplay></video>
   <div id="frame"></div>
-  <div id="hint">Halakan kamera ke kod QR</div>
+  <div id="hint">Tekan "Mula Scan" atau halakan kamera ke QR</div>
   <div id="status" class="hidden"></div>
   <button id="torchBtn" title="Lampu suluh">🔦</button>
+</div>
+
+<!-- Tetapan Pantas (Default: OFF) -->
+<div id="quickSettings">
+  <label class="chk-row">
+    <input type="checkbox" id="chkAutoStart">
+    <span>Auto-buka kamera bila buka app</span>
+  </label>
+  <label class="chk-row">
+    <input type="checkbox" id="chkAutoOpen">
+    <span>Terus buka link secara automatik selepas scan</span>
+  </label>
 </div>
 
 <div id="result">
@@ -89,85 +99,45 @@
 </div>
 <input type="file" id="fileInput" accept="image/*">
 
-<script src="https://unpkg.com/jsqr@1.4.0/dist/jsQR.js"></script>
+<!-- Guna fail lokal supaya 100% offline -->
+<script src="jsQR.min.js"></script>
 <script>
-/* =========================================================
-   1) JANA MANIFEST + SERVICE WORKER SECARA DINAMIK (Cara A)
-   ========================================================= */
-(function setupPWA(){
-  // Ikon ringkas guna SVG data URI supaya tak perlu upload fail icon
-  const iconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
-    <rect width="192" height="192" rx="32" fill="#0f172a"/>
-    <rect x="36" y="36" width="120" height="120" rx="12" fill="none" stroke="#22d3ee" stroke-width="8"/>
-    <rect x="60" y="60" width="30" height="30" fill="#22d3ee"/>
-    <rect x="102" y="60" width="30" height="30" fill="#22d3ee"/>
-    <rect x="60" y="102" width="30" height="30" fill="#22d3ee"/>
-    <rect x="102" y="102" width="18" height="18" fill="#fbbf24"/>
-    <rect x="126" y="126" width="18" height="18" fill="#fbbf24"/>
-  </svg>`;
-  const icon192 = 'data:image/svg+xml;base64,' + btoa(iconSvg);
+const video         = document.getElementById('video');
+const canvas        = document.createElement('canvas');
+const ctx           = canvas.getContext('2d', { willReadFrequently: true });
+const resultEl      = document.getElementById('result');
+const textEl        = document.getElementById('text');
+const openLink      = document.getElementById('openLink');
+const copyBtn       = document.getElementById('copyBtn');
+const rescan        = document.getElementById('rescan');
+const startBtn      = document.getElementById('startBtn');
+const statusEl      = document.getElementById('status');
+const hintEl        = document.getElementById('hint');
+const torchBtn      = document.getElementById('torchBtn');
+const historyPanel  = document.getElementById('historyPanel');
+const historyList   = document.getElementById('historyList');
+const toggleHistory = document.getElementById('toggleHistory');
+const clearHistory  = document.getElementById('clearHistory');
+const galleryBtn    = document.getElementById('galleryBtn');
+const fileInput     = document.getElementById('fileInput');
+const chkAutoStart  = document.getElementById('chkAutoStart');
+const chkAutoOpen   = document.getElementById('chkAutoOpen');
 
-  const manifest = {
-    name: 'QR Scanner',
-    short_name: 'QR Scan',
-    description: 'Scan QR dengan kamera, simpan sejarah, buka link.',
-    start_url: '.',
-    scope: '.',
-    display: 'standalone',
-    orientation: 'portrait',
-    background_color: '#0f172a',
-    theme_color: '#0f172a',
-    icons: [
-      { src: icon192, sizes: '192x192', type: 'image/svg+xml', purpose: 'any' },
-      { src: icon192, sizes: '512x512', type: 'image/svg+xml', purpose: 'any' }
-    ]
-  };
-  const manifestBlob = new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' });
-  const manifestUrl = URL.createObjectURL(manifestBlob);
-  document.getElementById('manifestLink').href = manifestUrl;
-  document.getElementById('appleIcon').href = icon192;
+let stream = null, rafId = null, scanning = false, currentTrack = null, torchOn = false;
 
-  // Service worker inline (blob) – cukup untuk memenuhi syarat installability
-  const swCode = `
-    self.addEventListener('install', e => self.skipWaiting());
-    self.addEventListener('activate', e => self.clients.claim());
-    self.addEventListener('fetch', e => {
-      e.respondWith(fetch(e.request).catch(() => caches.match(e.request)));
-    });
-  `;
-  const swBlob = new Blob([swCode], { type: 'application/javascript' });
-  const swUrl = URL.createObjectURL(swBlob);
+/* ---------- Tetapan Pantas (LocalStorage) ---------- */
+const PREF_AUTO_START = 'pja_qr_auto_start';
+const PREF_AUTO_OPEN  = 'pja_qr_auto_open';
 
-  if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register(swUrl).catch(err => console.warn('SW gagal:', err));
-  }
-})();
+chkAutoStart.checked = localStorage.getItem(PREF_AUTO_START) === 'true';
+chkAutoOpen.checked  = localStorage.getItem(PREF_AUTO_OPEN) === 'true';
 
-/* =========================================================
-   2) LOGIK UTAMA
-   ========================================================= */
-const video    = document.getElementById('video');
-const canvas   = document.createElement('canvas');
-const ctx      = canvas.getContext('2d', { willReadFrequently: true });
-const resultEl = document.getElementById('result');
-const textEl   = document.getElementById('text');
-const openLink = document.getElementById('openLink');
-const copyBtn  = document.getElementById('copyBtn');
-const rescan   = document.getElementById('rescan');
-const startBtn = document.getElementById('startBtn');
-const statusEl = document.getElementById('status');
-const hintEl   = document.getElementById('hint');
-const torchBtn = document.getElementById('torchBtn');
-const historyPanel = document.getElementById('historyPanel');
-const historyList  = document.getElementById('historyList');
-const toggleHistory= document.getElementById('toggleHistory');
-const clearHistory = document.getElementById('clearHistory');
-const installBtn   = document.getElementById('installBtn');
-const galleryBtn   = document.getElementById('galleryBtn');
-const fileInput    = document.getElementById('fileInput');
-
-let stream=null, rafId=null, scanning=false, currentTrack=null, torchOn=false;
-let installPrompt = null;
+chkAutoStart.addEventListener('change', () => {
+  localStorage.setItem(PREF_AUTO_START, chkAutoStart.checked);
+});
+chkAutoOpen.addEventListener('change', () => {
+  localStorage.setItem(PREF_AUTO_OPEN, chkAutoOpen.checked);
+});
 
 /* ---------- Sejarah ---------- */
 const STORAGE_KEY = 'qr_scan_history';
@@ -192,10 +162,10 @@ function renderHistory(){
   historyList.innerHTML = list.map((item, i) => {
     const url = isURL(item.data);
     const safe = escapeHtml(item.data);
-    const display = safe.length > 60 ? safe.slice(0,60)+'…' : safe;
+    const display = safe.length > 55 ? safe.slice(0,55)+'…' : safe;
     const textHtml = url
-      ? `<a class="history-data" href="${safe}" target="_blank" rel="noopener" title="${safe}">${display}</a>`
-      : `<span class="history-data" title="${safe}">${display}</span>`;
+      ? `<a class="history-data" href="${safe}" target="_blank" rel="noopener">${display}</a>`
+      : `<span class="history-data">${display}</span>`;
     const openBtn = url
       ? `<a href="${safe}" target="_blank" rel="noopener" style="background:#0e7490; color:#e0f2fe;">Buka</a>`
       : '';
@@ -219,7 +189,7 @@ toggleHistory.addEventListener('click', () => {
   if (historyPanel.classList.contains('show')) renderHistory();
 });
 
-/* ---------- Kamera ---------- */
+/* ---------- Kamera & Pengimbas ---------- */
 function setStatus(msg){ if(msg){ statusEl.textContent=msg; statusEl.classList.remove('hidden'); } else statusEl.classList.add('hidden'); }
 
 async function start(){
@@ -232,41 +202,63 @@ async function start(){
     if (currentTrack?.getCapabilities?.().torch) torchBtn.style.display = 'block';
     else torchBtn.style.display = 'none';
     torchOn = false; torchBtn.classList.remove('on');
-    setStatus(null); hintEl.classList.remove('hidden');
-    scanning = true; resultEl.classList.remove('show');
+    setStatus(null);
+    hintEl.textContent = 'Halakan kamera ke kod QR';
+    hintEl.classList.remove('hidden');
+    scanning = true;
+    resultEl.classList.remove('show');
     startBtn.textContent = 'Hentikan';
     loop();
   } catch (err) {
     console.error(err);
     setStatus('Gagal buka kamera');
-    alert('Tidak dapat akses kamera.\nPastikan buka melalui HTTPS (bukan file://).');
+    alert('Tidak dapat akses kamera. Sila benarkan kebenaran (Permission) kamera untuk aplikasi ini.');
   }
 }
+
 function stop(){
-  scanning=false; cancelAnimationFrame(rafId);
+  scanning = false;
+  cancelAnimationFrame(rafId);
   if(stream){ stream.getTracks().forEach(t=>t.stop()); stream=null; }
-  video.srcObject=null; currentTrack=null;
-  startBtn.textContent='Mula Scan'; torchBtn.style.display='none'; setStatus(null);
+  video.srcObject = null;
+  currentTrack = null;
+  startBtn.textContent = 'Mula Scan';
+  torchBtn.style.display = 'none';
+  setStatus(null);
 }
+
 function loop(){
   if(!scanning) return;
   if(video.readyState === video.HAVE_ENOUGH_DATA){
-    canvas.width = video.videoWidth; canvas.height = video.videoHeight;
-    ctx.drawImage(video,0,0,canvas.width,canvas.height);
-    const img = ctx.getImageData(0,0,canvas.width,canvas.height);
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
     const code = jsQR(img.data, img.width, img.height, { inversionAttempts:'dontInvert' });
     if(code?.data){ onDetect(code.data); return; }
   }
   rafId = requestAnimationFrame(loop);
 }
+
 function onDetect(data){
-  stop(); hintEl.classList.add('hidden'); navigator.vibrate?.(120);
+  stop();
+  hintEl.classList.add('hidden');
+  navigator.vibrate?.(120);
   textEl.textContent = data;
   resultEl.classList.add('show');
   saveToHistory(data);
-  if(isURL(data)){ openLink.href = data; openLink.classList.remove('hidden'); }
-  else openLink.classList.add('hidden');
   navigator.clipboard?.writeText(data).catch(()=>{});
+
+  if(isURL(data)){
+    openLink.href = data;
+    openLink.classList.remove('hidden');
+    // Jika tetapan "Terus buka link" ditanda:
+    if (chkAutoOpen.checked) {
+      window.open(data, '_blank', 'noopener');
+    }
+  } else {
+    openLink.classList.add('hidden');
+  }
 }
 
 /* ---------- Torch ---------- */
@@ -279,7 +271,7 @@ torchBtn.addEventListener('click', async () => {
   } catch(e){ console.error(e); torchOn=!torchOn; alert('Lampu suluh tidak disokong.'); }
 });
 
-/* ---------- Copy / Rescan / Start ---------- */
+/* ---------- Butang Kawalan ---------- */
 copyBtn.addEventListener('click', async () => {
   const t = textEl.textContent;
   try { await navigator.clipboard.writeText(t); } catch {
@@ -288,7 +280,7 @@ copyBtn.addEventListener('click', async () => {
   copyBtn.textContent='✅ Disalin!';
   setTimeout(()=> copyBtn.textContent='📋 Copy', 1500);
 });
-rescan.addEventListener('click', () => { resultEl.classList.remove('show'); hintEl.classList.remove('hidden'); start(); });
+rescan.addEventListener('click', () => { resultEl.classList.remove('show'); start(); });
 startBtn.addEventListener('click', () => { if(stream) stop(); else start(); });
 document.addEventListener('visibilitychange', () => { if(document.hidden && stream) stop(); });
 
@@ -312,31 +304,15 @@ fileInput.addEventListener('change', async (e) => {
     setStatus(null);
     alert('Gagal baca imej.');
   } finally {
-    fileInput.value = ''; // reset supaya boleh pilih fail sama berulang kali
+    fileInput.value = '';
   }
 });
 
-/* ---------- Pemasangan ---------- */
-window.addEventListener('beforeinstallprompt', (e) => {
-  e.preventDefault();
-  installPrompt = e;
-  installBtn.style.display = 'block';
-  console.log('✅ beforeinstallprompt fired — butang Pasang keluar.');
-});
-installBtn.addEventListener('click', async () => {
-  if(!installPrompt) return;
-  const r = await installPrompt.prompt();
-  console.log('install outcome:', r.outcome);
-  installPrompt = null; installBtn.style.display='none';
-});
-window.addEventListener('appinstalled', () => { installBtn.style.display='none'; installPrompt=null; });
-
-/* Jika dibuka dalam standalone (sudah dipasang), sembunyi butang */
-if (window.matchMedia('(display-mode: standalone)').matches) {
-  installBtn.style.display = 'none';
-}
-
+/* ---------- Permulaan App ---------- */
 renderHistory();
+if (chkAutoStart.checked) {
+  start();
+}
 </script>
 </body>
 </html>
