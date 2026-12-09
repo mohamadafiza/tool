@@ -136,7 +136,7 @@ const chkAutoOpen   = document.getElementById('chkAutoOpen');
 const chkResolve    = document.getElementById('chkResolve');
 
 let stream = null, rafId = null, scanning = false, currentTrack = null, torchOn = false;
-let lastResolvedUrl = null; // simpan URL akhir untuk butang Buka
+let lastResolvedUrl = null;
 
 /* ---------- Tetapan Pantas ---------- */
 const PREF_AUTO_START = 'pja_qr_auto_start';
@@ -203,11 +203,14 @@ toggleHistory.addEventListener('click', () => {
 
 /* ---------- Modul Resolve Link Perantaraan ---------- */
 
-// Proxy CORS percuma (fallback). Boleh tukar ke proxy sendiri bila perlu.
 const CORS_PROXIES = [
   'https://api.allorigins.win/raw?url=',
   'https://corsproxy.io/?url=',
 ];
+
+function sameHostname(a, b){
+  try { return new URL(a).hostname === new URL(b).hostname; } catch { return false; }
+}
 
 async function fetchViaProxy(url){
   for (const proxy of CORS_PROXIES){
@@ -220,7 +223,7 @@ async function fetchViaProxy(url){
 }
 
 function extractTargetFromHtml(html, intermediateUrl){
-  // Cara 1: cari <a> yang nampak macam butang Skip
+  // Cara 1: <a> yang nampak macam butang Skip
   try {
     const doc = new DOMParser().parseFromString(html, 'text/html');
     const links = [...doc.querySelectorAll('a[href]')];
@@ -231,28 +234,21 @@ function extractTargetFromHtml(html, intermediateUrl){
       const id  = a.id || '';
       const href = a.getAttribute('href');
       if (!href || !/^https?:\/\//i.test(href)) continue;
-      // Abaikan pautan ke domain perantaraan itu sendiri
-      try {
-        const h = new URL(href);
-        const m = new URL(intermediateUrl);
-        if (h.hostname === m.hostname) continue;
-      } catch {}
-      if (skipRe.test(txt) || skipRe.test(cls) || skipRe.test(id)) {
-        return href;
-      }
+      if (sameHostname(href, intermediateUrl)) continue;
+      if (skipRe.test(txt) || skipRe.test(cls) || skipRe.test(id)) return href;
     }
-  } catch(e){ /* ignore */ }
+  } catch {}
 
-  // Cara 2: cari URL dalam parameter query pautan perantaraan
+  // Cara 2: parameter query
   try {
     const u = new URL(intermediateUrl);
     for (const k of ['u','url','target','to','dest','redirect','link','r']){
       const v = u.searchParams.get(k);
-      if (v && /^https?:\/\//i.test(v)) return v;
+      if (v && /^https?:\/\//i.test(v) && !sameHostname(v, intermediateUrl)) return v;
     }
   } catch {}
 
-  // Cara 3: cari dalam JavaScript inline
+  // Cara 3: JS inline
   const patterns = [
     /(?:targetUrl|realUrl|destination|finalUrl|redirectUrl|dest_url)\s*[:=]\s*["'](https?:\/\/[^"'\\]+)["']/i,
     /location(?:\.href)?\s*=\s*["'](https?:\/\/[^"'\\]+)["']/i,
@@ -261,16 +257,16 @@ function extractTargetFromHtml(html, intermediateUrl){
   ];
   for (const re of patterns){
     const m = html.match(re);
-    if (m && m[1]) return m[1];
+    if (m && m[1] && !sameHostname(m[1], intermediateUrl)) return m[1];
   }
 
-  // Cara 4: cari mana-mana URL http(s) yang bukan domain perantaraan
+  // Cara 4 (ketat): buang canonical/og/favicon dulu
   try {
-    const m = new URL(intermediateUrl);
-    const all = [...html.matchAll(/https?:\/\/[^\s"'<>]+/g)].map(x => x[0]);
-    const candidate = all.find(u => {
-      try { return new URL(u).hostname !== m.hostname; } catch { return false; }
-    });
+    const cleaned = html
+      .replace(/<link[^>]+rel=["'](?:canonical|icon|shortcut icon|preconnect|dns-prefetch)["'][^>]*>/gi, '')
+      .replace(/<meta[^>]+property=["']og:(?:url|image)["'][^>]*>/gi, '');
+    const all = [...cleaned.matchAll(/https?:\/\/[^\s"'<>]+/g)].map(x => x[0]);
+    const candidate = all.find(u => !sameHostname(u, intermediateUrl));
     if (candidate) return candidate;
   } catch {}
 
@@ -279,24 +275,23 @@ function extractTargetFromHtml(html, intermediateUrl){
 
 async function resolveFinalUrl(intermediateUrl){
   try {
-    // Cuba fetch terus (mungkin berjaya jika CORS dibenarkan)
     let html = null;
     try {
       const res = await fetch(intermediateUrl, { redirect: 'follow' });
-      // Jika ada redirect HTTP, res.url akan jadi URL akhir
       if (res.url && res.url !== intermediateUrl && /^https?:\/\//i.test(res.url)) {
         return res.url;
       }
       html = await res.text();
     } catch(e){
-      // CORS block → guna proxy
       html = await fetchViaProxy(intermediateUrl);
     }
 
     if (!html) return null;
 
-    // Cuba ekstrak URL sasaran dari HTML
-    return extractTargetFromHtml(html, intermediateUrl);
+    const result = extractTargetFromHtml(html, intermediateUrl);
+    // Tolak jika masih host sama
+    if (result && sameHostname(result, intermediateUrl)) return null;
+    return result;
   } catch(e){
     console.warn('resolveFinalUrl gagal:', e);
     return null;
@@ -360,7 +355,6 @@ async function onDetect(data){
   hintEl.classList.add('hidden');
   navigator.vibrate?.(120);
 
-  // Reset paparan
   textEl.textContent = data;
   finalBlock.classList.add('hidden');
   noticeEl.classList.add('hidden');
@@ -370,34 +364,29 @@ async function onDetect(data){
   saveToHistory(data);
   navigator.clipboard?.writeText(data).catch(()=>{});
 
-  // Bukan URL → selesai di sini
   if (!isURL(data)) {
     openLink.classList.add('hidden');
     return;
   }
 
-  // URL → tetapkan openLink kepada URL asal dahulu
   openLink.classList.remove('hidden');
   openLink.href = data;
   lastResolvedUrl = data;
 
-  // Jika resolve OFF → buka URL asal (jika auto-open ON)
   if (!chkResolve.checked) {
     if (chkAutoOpen.checked) window.open(data, '_blank', 'noopener');
     return;
   }
 
-  // Resolve ON → cuba selesaikan
   setStatus('Menyelesaikan pautan...');
   const finalUrl = await resolveFinalUrl(data);
   setStatus(null);
 
-  if (finalUrl && finalUrl !== data) {
+  if (finalUrl && finalUrl !== data && !sameHostname(finalUrl, data)) {
     lastResolvedUrl = finalUrl;
     openLink.href = finalUrl;
     finalText.textContent = finalUrl;
     finalBlock.classList.remove('hidden');
-    // History: ganti item terakhir dengan versi resolved
     try {
       const list = getHistory();
       if (list.length && list[0].data === data){
@@ -406,16 +395,11 @@ async function onDetect(data){
       }
     } catch {}
 
-    if (chkAutoOpen.checked) {
-      window.open(finalUrl, '_blank', 'noopener');
-    }
+    if (chkAutoOpen.checked) window.open(finalUrl, '_blank', 'noopener');
   } else {
-    // Gagal resolve
     noticeEl.textContent = 'Pautan ini melalui halaman perantaraan (iklan). Tekan "Buka Link" untuk ke halaman tersebut, kemudian klik butang "Skip/Langkau" biru di bawah.';
     noticeEl.classList.remove('hidden');
-    if (chkAutoOpen.checked) {
-      window.open(data, '_blank', 'noopener');
-    }
+    if (chkAutoOpen.checked) window.open(data, '_blank', 'noopener');
   }
 }
 
