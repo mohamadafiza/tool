@@ -21,15 +21,16 @@
   #torchBtn { position:absolute; bottom:16px; right:16px; width:48px; height:48px; border-radius:50%; background:rgba(255,255,255,.2); border:none; font-size:22px; cursor:pointer; display:none; backdrop-filter:blur(4px); z-index:10; }
   #torchBtn.on { background:#fbbf24; color:#000; }
 
-  /* Tetapan Pantas (Checkboxes) */
   #quickSettings { background:#111827; padding:10px 16px; border-top:1px solid #1f2937; display:flex; flex-direction:column; gap:8px; }
   .chk-row { display:flex; align-items:center; gap:10px; font-size:13.5px; color:#cbd5e1; cursor:pointer; user-select:none; }
   .chk-row input[type="checkbox"] { width:18px; height:18px; accent-color:#22d3ee; cursor:pointer; margin:0; }
 
   #result { padding:16px; background:#111827; border-top:1px solid #1f2937; display:none; gap:10px; flex-direction:column; }
   #result.show { display:flex; }
-  .label { font-size:12px; text-transform:uppercase; letter-spacing:1px; color:#94a3b8; }
-  #text { word-break:break-all; background:#0f172a; padding:12px; border-radius:10px; border:1px solid #1f2937; font-size:15px; max-height:110px; overflow:auto; }
+  .label { font-size:12px; text-transform:uppercase; letter-spacing:1px; color:#94a3b8; margin-top:4px; }
+  #text, #finalText { word-break:break-all; background:#0f172a; padding:12px; border-radius:10px; border:1px solid #1f2937; font-size:15px; max-height:110px; overflow:auto; }
+  #finalText { border-color:#0e7490; color:#a5f3fc; }
+  #notice { font-size:12.5px; color:#fbbf24; background:#422006; padding:8px 12px; border-radius:8px; border:1px solid #78350f; }
   .row { display:flex; gap:10px; }
   button, .btn { flex:1; padding:13px; border:none; border-radius:10px; font-size:15px; font-weight:600; cursor:pointer; text-align:center; text-decoration:none; color:#0b1220; background:#22d3ee; transition:opacity .15s; display:flex; align-items:center; justify-content:center; gap:6px; }
   button:active { opacity:.7; }
@@ -62,7 +63,6 @@
   <button id="torchBtn" title="Lampu suluh">🔦</button>
 </div>
 
-<!-- Tetapan Pantas (Default: OFF) -->
 <div id="quickSettings">
   <label class="chk-row">
     <input type="checkbox" id="chkAutoStart">
@@ -72,11 +72,20 @@
     <input type="checkbox" id="chkAutoOpen">
     <span>Terus buka link secara automatik selepas scan</span>
   </label>
+  <label class="chk-row">
+    <input type="checkbox" id="chkResolve">
+    <span>Cuba langkau halaman iklan (resolve link)</span>
+  </label>
 </div>
 
 <div id="result">
   <div class="label">Kandungan QR</div>
   <div id="text"></div>
+  <div id="notice" class="hidden"></div>
+  <div id="finalBlock" class="hidden">
+    <div class="label">Pautan sebenar</div>
+    <div id="finalText"></div>
+  </div>
   <div class="row">
     <a id="openLink" class="btn" target="_blank" rel="noopener">Buka Link</a>
     <button id="copyBtn" class="btn secondary">📋 Copy</button>
@@ -99,7 +108,6 @@
 </div>
 <input type="file" id="fileInput" accept="image/*">
 
-<!-- Panggil jsQR.js lokal -->
 <script src="jsQR.js"></script>
 <script>
 const video         = document.getElementById('video');
@@ -107,6 +115,9 @@ const canvas        = document.createElement('canvas');
 const ctx           = canvas.getContext('2d', { willReadFrequently: true });
 const resultEl      = document.getElementById('result');
 const textEl        = document.getElementById('text');
+const finalBlock    = document.getElementById('finalBlock');
+const finalText     = document.getElementById('finalText');
+const noticeEl      = document.getElementById('notice');
 const openLink      = document.getElementById('openLink');
 const copyBtn       = document.getElementById('copyBtn');
 const rescan        = document.getElementById('rescan');
@@ -122,22 +133,23 @@ const galleryBtn    = document.getElementById('galleryBtn');
 const fileInput     = document.getElementById('fileInput');
 const chkAutoStart  = document.getElementById('chkAutoStart');
 const chkAutoOpen   = document.getElementById('chkAutoOpen');
+const chkResolve    = document.getElementById('chkResolve');
 
 let stream = null, rafId = null, scanning = false, currentTrack = null, torchOn = false;
+let lastResolvedUrl = null; // simpan URL akhir untuk butang Buka
 
-/* ---------- Tetapan Pantas (LocalStorage) ---------- */
+/* ---------- Tetapan Pantas ---------- */
 const PREF_AUTO_START = 'pja_qr_auto_start';
 const PREF_AUTO_OPEN  = 'pja_qr_auto_open';
+const PREF_RESOLVE    = 'pja_qr_resolve';
 
 chkAutoStart.checked = localStorage.getItem(PREF_AUTO_START) === 'true';
 chkAutoOpen.checked  = localStorage.getItem(PREF_AUTO_OPEN) === 'true';
+chkResolve.checked   = localStorage.getItem(PREF_RESOLVE) === 'true';
 
-chkAutoStart.addEventListener('change', () => {
-  localStorage.setItem(PREF_AUTO_START, chkAutoStart.checked);
-});
-chkAutoOpen.addEventListener('change', () => {
-  localStorage.setItem(PREF_AUTO_OPEN, chkAutoOpen.checked);
-});
+chkAutoStart.addEventListener('change', () => localStorage.setItem(PREF_AUTO_START, chkAutoStart.checked));
+chkAutoOpen.addEventListener('change', () => localStorage.setItem(PREF_AUTO_OPEN, chkAutoOpen.checked));
+chkResolve.addEventListener('change', () => localStorage.setItem(PREF_RESOLVE, chkResolve.checked));
 
 /* ---------- Sejarah ---------- */
 const STORAGE_KEY = 'qr_scan_history';
@@ -188,6 +200,108 @@ toggleHistory.addEventListener('click', () => {
   historyPanel.classList.toggle('show');
   if (historyPanel.classList.contains('show')) renderHistory();
 });
+
+/* ---------- Modul Resolve Link Perantaraan ---------- */
+
+// Proxy CORS percuma (fallback). Boleh tukar ke proxy sendiri bila perlu.
+const CORS_PROXIES = [
+  'https://api.allorigins.win/raw?url=',
+  'https://corsproxy.io/?url=',
+];
+
+async function fetchViaProxy(url){
+  for (const proxy of CORS_PROXIES){
+    try {
+      const res = await fetch(proxy + encodeURIComponent(url), { redirect: 'follow' });
+      if (res.ok) return await res.text();
+    } catch(e){ /* cuba proxy seterusnya */ }
+  }
+  return null;
+}
+
+function extractTargetFromHtml(html, intermediateUrl){
+  // Cara 1: cari <a> yang nampak macam butang Skip
+  try {
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const links = [...doc.querySelectorAll('a[href]')];
+    const skipRe = /(skip|langkau|continue|teruskan|go\s*to|buka|proceed|klik\s*di\s*sini|click\s*here)/i;
+    for (const a of links){
+      const txt = (a.textContent || '').trim();
+      const cls = a.className || '';
+      const id  = a.id || '';
+      const href = a.getAttribute('href');
+      if (!href || !/^https?:\/\//i.test(href)) continue;
+      // Abaikan pautan ke domain perantaraan itu sendiri
+      try {
+        const h = new URL(href);
+        const m = new URL(intermediateUrl);
+        if (h.hostname === m.hostname) continue;
+      } catch {}
+      if (skipRe.test(txt) || skipRe.test(cls) || skipRe.test(id)) {
+        return href;
+      }
+    }
+  } catch(e){ /* ignore */ }
+
+  // Cara 2: cari URL dalam parameter query pautan perantaraan
+  try {
+    const u = new URL(intermediateUrl);
+    for (const k of ['u','url','target','to','dest','redirect','link','r']){
+      const v = u.searchParams.get(k);
+      if (v && /^https?:\/\//i.test(v)) return v;
+    }
+  } catch {}
+
+  // Cara 3: cari dalam JavaScript inline
+  const patterns = [
+    /(?:targetUrl|realUrl|destination|finalUrl|redirectUrl|dest_url)\s*[:=]\s*["'](https?:\/\/[^"'\\]+)["']/i,
+    /location(?:\.href)?\s*=\s*["'](https?:\/\/[^"'\\]+)["']/i,
+    /window\.open\(\s*["'](https?:\/\/[^"'\\]+)["']/i,
+    /data-(?:url|href|target)\s*=\s*["'](https?:\/\/[^"'\\]+)["']/i,
+  ];
+  for (const re of patterns){
+    const m = html.match(re);
+    if (m && m[1]) return m[1];
+  }
+
+  // Cara 4: cari mana-mana URL http(s) yang bukan domain perantaraan
+  try {
+    const m = new URL(intermediateUrl);
+    const all = [...html.matchAll(/https?:\/\/[^\s"'<>]+/g)].map(x => x[0]);
+    const candidate = all.find(u => {
+      try { return new URL(u).hostname !== m.hostname; } catch { return false; }
+    });
+    if (candidate) return candidate;
+  } catch {}
+
+  return null;
+}
+
+async function resolveFinalUrl(intermediateUrl){
+  try {
+    // Cuba fetch terus (mungkin berjaya jika CORS dibenarkan)
+    let html = null;
+    try {
+      const res = await fetch(intermediateUrl, { redirect: 'follow' });
+      // Jika ada redirect HTTP, res.url akan jadi URL akhir
+      if (res.url && res.url !== intermediateUrl && /^https?:\/\//i.test(res.url)) {
+        return res.url;
+      }
+      html = await res.text();
+    } catch(e){
+      // CORS block → guna proxy
+      html = await fetchViaProxy(intermediateUrl);
+    }
+
+    if (!html) return null;
+
+    // Cuba ekstrak URL sasaran dari HTML
+    return extractTargetFromHtml(html, intermediateUrl);
+  } catch(e){
+    console.warn('resolveFinalUrl gagal:', e);
+    return null;
+  }
+}
 
 /* ---------- Kamera & Pengimbas ---------- */
 function setStatus(msg){ if(msg){ statusEl.textContent=msg; statusEl.classList.remove('hidden'); } else statusEl.classList.add('hidden'); }
@@ -240,23 +354,68 @@ function loop(){
   rafId = requestAnimationFrame(loop);
 }
 
-function onDetect(data){
+/* ---------- Bila QR dikesan ---------- */
+async function onDetect(data){
   stop();
   hintEl.classList.add('hidden');
   navigator.vibrate?.(120);
+
+  // Reset paparan
   textEl.textContent = data;
+  finalBlock.classList.add('hidden');
+  noticeEl.classList.add('hidden');
+  lastResolvedUrl = null;
+
   resultEl.classList.add('show');
   saveToHistory(data);
   navigator.clipboard?.writeText(data).catch(()=>{});
 
-  if(isURL(data)){
-    openLink.href = data;
-    openLink.classList.remove('hidden');
+  // Bukan URL → selesai di sini
+  if (!isURL(data)) {
+    openLink.classList.add('hidden');
+    return;
+  }
+
+  // URL → tetapkan openLink kepada URL asal dahulu
+  openLink.classList.remove('hidden');
+  openLink.href = data;
+  lastResolvedUrl = data;
+
+  // Jika resolve OFF → buka URL asal (jika auto-open ON)
+  if (!chkResolve.checked) {
+    if (chkAutoOpen.checked) window.open(data, '_blank', 'noopener');
+    return;
+  }
+
+  // Resolve ON → cuba selesaikan
+  setStatus('Menyelesaikan pautan...');
+  const finalUrl = await resolveFinalUrl(data);
+  setStatus(null);
+
+  if (finalUrl && finalUrl !== data) {
+    lastResolvedUrl = finalUrl;
+    openLink.href = finalUrl;
+    finalText.textContent = finalUrl;
+    finalBlock.classList.remove('hidden');
+    // History: ganti item terakhir dengan versi resolved
+    try {
+      const list = getHistory();
+      if (list.length && list[0].data === data){
+        list[0].resolved = finalUrl;
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+      }
+    } catch {}
+
+    if (chkAutoOpen.checked) {
+      window.open(finalUrl, '_blank', 'noopener');
+    }
+  } else {
+    // Gagal resolve
+    noticeEl.textContent = 'Pautan ini melalui halaman perantaraan (iklan). Tekan "Buka Link" untuk ke halaman tersebut, kemudian klik butang "Skip/Langkau" biru di bawah.';
+    noticeEl.classList.remove('hidden');
     if (chkAutoOpen.checked) {
       window.open(data, '_blank', 'noopener');
     }
-  } else {
-    openLink.classList.add('hidden');
   }
 }
 
@@ -272,7 +431,7 @@ torchBtn.addEventListener('click', async () => {
 
 /* ---------- Butang Kawalan ---------- */
 copyBtn.addEventListener('click', async () => {
-  const t = textEl.textContent;
+  const t = lastResolvedUrl || textEl.textContent;
   try { await navigator.clipboard.writeText(t); } catch {
     const ta=document.createElement('textarea'); ta.value=t; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove();
   }
@@ -309,9 +468,7 @@ fileInput.addEventListener('change', async (e) => {
 
 /* ---------- Permulaan App ---------- */
 renderHistory();
-if (chkAutoStart.checked) {
-  start();
-}
+if (chkAutoStart.checked) start();
 </script>
 </body>
 </html>
