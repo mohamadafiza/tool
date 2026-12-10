@@ -1,4 +1,4 @@
-name: Build QR Scan By PJA APK
+name: Build QR Scan By PJA APK ii
 
 on:
   workflow_dispatch:
